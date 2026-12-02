@@ -1,14 +1,14 @@
 # Bài làm DevOps – ShopLite
 
-Họ tên:
-Mã sinh viên:
-Lớp:
-Repository:
+Họ tên: Lu Nhựt Đình
+Mã sinh viên: N24DTCN022
+Lớp: HCM-KS24-CNTT1
+Repository: https://github.com/DinhLuIT/HCM-KS24--CNTT1_DevOps_DanhGiaNangLuc
 
 ## Pha 1 (không dùng AI) – tự đánh dấu phần đã push trước mốc 1
 
-- [ ] 4.1.1 Git  - [ ] 4.1.2 Nginx  - [ ] 4.1.3 PostgreSQL
-- [ ] 4.2.1 Dockerfile  - [ ] 4.2.2 docker-compose  - [ ] 4.2.3 CI
+- [x] 4.1.1 Git  - [x] 4.1.2 Nginx  - [x] 4.1.3 PostgreSQL
+- [x] 4.2.1 Dockerfile  - [x] 4.2.2 docker-compose  - [x] 4.2.3 CI
 
 ## Pha 2 (được dùng AI)
 
@@ -32,6 +32,7 @@ Repository:
 5. **Sai đường dẫn `Dockerfile` (`file: Dockerfile`)**: Sửa thành `file: ./app/Dockerfile` (cùng `context: ./app`) và bổ sung `docker/setup-buildx-action@v3`.
 6. **Quy tắc tên chữ thường của GHCR và thiếu tag `:latest`**: Thêm bước chuẩn hóa `github.repository_owner` sang chữ thường (`tr '[:upper:]' '[:lower:]'`) và gắn cả 2 tag `ghcr.io/<owner_lowercase>/shoplite-api:${{ github.ref_name }}` và `:latest`.
 7. **Chưa truyền version lúc build image**: Thêm `ARG APP_VERSION=dev` và `ENV APP_VERSION=${APP_VERSION}` vào runtime stage của `app/Dockerfile`, đồng thời truyền `build-args: APP_VERSION=${{ github.ref_name }}` trong `release.yml` để `GET /api/version` trả đúng tên tag khi chạy độc lập với `SPRING_PROFILES_ACTIVE=local`.
+8. **Chỉ build `linux/amd64` (lỗi `no matching manifest for linux/arm64/v8` trên Mac Apple Silicon)**: Bổ sung `docker/setup-qemu-action@v3`, cấu hình `platforms: linux/amd64,linux/arm64` và `cache-from`/`cache-to: type=gha` trong `docker/build-push-action@v6` để xuất multi-arch manifest list chạy trực tiếp trên cả x86_64 và ARM64.
 
 ### Nhật ký dùng AI
 
@@ -41,3 +42,4 @@ Repository:
 | 2 | Sửa `junior/docker-compose.yml` và `junior/nginx/default.conf` (giữ 3 tên service, chạy sạch từ `cp junior/.env.example junior/.env && docker compose -f junior/docker-compose.yml up -d --build`, thêm `healthcheck` sau khi kiểm tra tool trong runtime image, chỉ `gateway` mở cổng `8090`, có `restart` policy và giới hạn RAM cho `api`), sau đó `down -v`, dựng lại và verify qua cổng `8090`. | Kiểm tra image `eclipse-temurin:17-jre-jammy` xác nhận có sẵn `/usr/bin/curl`; sửa `junior/docker-compose.yml` (`build: ../app`, `DB_PORT: "5432"`, nối `api` vào `data` & `backend`, `8090:80` cho `gateway`, `healthcheck` dùng `pg_isready` & `curl`, `depends_on: condition: service_healthy`, `restart: unless-stopped`, `memory: 512M` cho `api`), thêm header `X-Forwarded-For` / `X-Forwarded-Proto` vào `junior/nginx/default.conf`; `down -v` rồi dựng lại và kiểm chứng HTTP 200 `/api/products`, `UP` toàn phần và `db` ở `/actuator/health`. | Giữ toàn bộ chỉnh sửa đã được kiểm chứng chạy ổn định từ clean state (`RestartCount=0`, `postgres` và `api` đều `healthy`, `gateway` phản hồi HTTP 200 qua cổng `8090`). |
 | 3 | Rà soát `.github/workflows/release.yml` đối chiếu `.github/workflows/ci.yml`, `app/Dockerfile` và `ProductController.java`; liệt kê lỗi, sửa `release.yml` và `app/Dockerfile` để build/push GHCR theo tag `deploy-*` (kèm `:latest`) và nhúng version lúc build; chạy test và kiểm chứng local `/api/version`. | Chỉ ra 7 lỗi trong `release.yml` và `app/Dockerfile` (`ubuntu-lastest`, thiếu `permissions`, thiếu `working-directory: ./app`, `ghcr.com`, `file: Dockerfile`, chưa lowercase `repository_owner` & thiếu `:latest`, chưa có `ARG`/`ENV APP_VERSION`); cập nhật `release.yml` và `app/Dockerfile`; chạy `./app/gradlew -p app test --rerun-tasks --no-daemon` pass và build/chạy thử Docker image với `APP_VERSION=deploy-1` xác nhận `/api/version` trả `{"version":"deploy-1"}`. | Giữ toàn bộ chỉnh sửa vì đã qua kiểm chứng test Java và Docker container local trước khi đẩy lên GitHub. |
 | 4 | Kiểm tra `git status` và `.gitignore` để tránh lọt `junior/.env`, đảm bảo chỉ stage đúng các file cần thiết và hướng dẫn thứ tự lệnh git push `main` trước rồi gắn và push tag `deploy-1`. | Kiểm tra `git check-ignore -v` và `git status --ignored -s` xác nhận `.gitignore` (dòng `.env`) đã bỏ qua `junior/.env`, `.env`, `secrets.properties`; stage đúng 5 file (`.github/workflows/release.yml`, `app/Dockerfile`, `bai_lam.md`, `junior/docker-compose.yml`, `junior/nginx/default.conf`) và cung cấp thứ tự lệnh `git commit`, `git push origin main`, `git tag`, `git push origin deploy-1`. | Giữ nguyên `.gitignore` vì đã chặn đúng file nhạy cảm, kiểm tra lại `git status` và thực hiện tuần tự push `main` trước khi đẩy tag `deploy-1`. |
+| 5 | Cập nhật `.github/workflows/release.yml` để build multi-arch (`linux/amd64,linux/arm64`) bằng QEMU + Buildx (sửa lỗi `no matching manifest for linux/arm64/v8` trên Mac Apple Silicon), đề xuất tối ưu nếu build Gradle trong QEMU arm64 chậm/lỗi và kiểm tra `git diff` trước khi push tag mới. | Bổ sung `docker/setup-qemu-action@v3`, `platforms: linux/amd64,linux/arm64` và `cache-from`/`cache-to: type=gha` vào `.github/workflows/release.yml`; đề xuất tối ưu dùng `FROM --platform=$BUILDPLATFORM gradle:8.5-jdk17 AS builder` trong `app/Dockerfile` (hoặc runner ARM64 native / build JAR ngoài Docker) để tránh chạy JVM/Gradle qua QEMU arm64; kiểm tra YAML và `git diff` trước khi push. | Đã kiểm tra diff và duyệt giữ nguyên cấu hình multi-arch trong `.github/workflows/release.yml` (không sửa thêm `app/Dockerfile`); commit lên `main` và đẩy tag mới `deploy-3` (vì `deploy-2` đã tồn tại trên remote). |
